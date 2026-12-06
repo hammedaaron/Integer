@@ -8,7 +8,7 @@ import {
 } from 'docx';
 import { IngestedFile, FileTreeNode, IngestionStats } from '../types';
 import { formatBytes } from './fileScanner';
-import { generateFullAsciiTree } from './formatter';
+import { ExportPartMeta, generateFullAsciiTree } from './formatter';
 
 function getDocxImageType(ext: string): 'png' | 'jpg' | 'gif' | 'bmp' | null {
   const clean = ext.replace(/^\./, '').toLowerCase();
@@ -22,14 +22,17 @@ function getDocxImageType(ext: string): 'png' | 'jpg' | 'gif' | 'bmp' | null {
 export async function generateDocxDocument(
   files: IngestedFile[],
   stats: IngestionStats,
-  tree: FileTreeNode
+  tree: FileTreeNode,
+  partMeta?: ExportPartMeta
 ): Promise<Blob> {
   const children: Paragraph[] = [];
 
   // Document Title
   children.push(
     new Paragraph({
-      text: 'Codebase & Document Ingestion Report',
+      text: partMeta
+        ? `Codebase & Document Ingestion Report — Part ${partMeta.partNumber} of ${partMeta.totalParts}`
+        : 'Codebase & Document Ingestion Report',
       heading: HeadingLevel.TITLE,
       spacing: { after: 200 },
     })
@@ -41,6 +44,12 @@ export async function generateDocxDocument(
       children: [
         new TextRun({ text: 'Generated: ', bold: true }),
         new TextRun(new Date().toLocaleString()),
+        ...(partMeta?.boundaryReason
+          ? [
+              new TextRun({ text: ' | Split Boundary: ', bold: true }),
+              new TextRun(partMeta.boundaryReason),
+            ]
+          : []),
         new TextRun({ text: ' | Total Files: ', bold: true }),
         new TextRun(`${stats.totalFiles}`),
         new TextRun({ text: ' | Total Size: ', bold: true }),
@@ -92,7 +101,7 @@ export async function generateDocxDocument(
 
     children.push(
       new Paragraph({
-        text: `[${i + 1}/${files.length}] ${file.path}`,
+        text: `[${i + 1}/${files.length}] ${file.path}${file.splitSegmentLabel ? ` [${file.splitSegmentLabel}]` : ''}`,
         heading: HeadingLevel.HEADING_2,
         spacing: { before: 240, after: 100 },
       })

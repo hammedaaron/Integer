@@ -1,6 +1,12 @@
 import { IngestedFile, FileTreeNode, IngestionStats } from '../types';
 import { formatBytes } from './fileScanner';
 
+export interface ExportPartMeta {
+  partNumber: number;
+  totalParts: number;
+  boundaryReason?: string;
+}
+
 export function getLanguageForExtension(ext: string): string {
   const map: Record<string, string> = {
     '.ts': 'typescript',
@@ -78,15 +84,21 @@ export function generateFullAsciiTree(rootNode: FileTreeNode): string {
 export function generateConsolidatedTxt(
   files: IngestedFile[],
   stats: IngestionStats,
-  tree: FileTreeNode
+  tree: FileTreeNode,
+  partMeta?: ExportPartMeta
 ): string {
   const separator = '='.repeat(80);
   const subSeparator = '-'.repeat(80);
   const dateStr = new Date().toISOString();
 
   let out = `${separator}\n`;
-  out += `CODEBASE & DOCUMENT INGESTION REPORT\n`;
+  out += partMeta
+    ? `CODEBASE & DOCUMENT INGESTION REPORT — PART ${partMeta.partNumber} OF ${partMeta.totalParts}\n`
+    : `CODEBASE & DOCUMENT INGESTION REPORT\n`;
   out += `Generated: ${dateStr}\n`;
+  if (partMeta?.boundaryReason) {
+    out += `Split Boundary: ${partMeta.boundaryReason}\n`;
+  }
   out += `Total Ingested Files: ${stats.totalFiles}\n`;
   out += `Total Size: ${formatBytes(stats.totalBytes)}\n`;
   out += `Total Code/Text Lines: ${stats.totalLines.toLocaleString()}\n`;
@@ -104,7 +116,7 @@ export function generateConsolidatedTxt(
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
     out += `${separator}\n`;
-    out += `[${i + 1}/${files.length}] FILE: ${file.path}\n`;
+    out += `[${i + 1}/${files.length}] FILE: ${file.path}${file.splitSegmentLabel ? ` [${file.splitSegmentLabel}]` : ''}\n`;
     out += `Path: ${file.path}\n`;
     out += `Size: ${formatBytes(file.size)} | Lines: ${file.linesCount} | Est. Tokens: ~${file.estimatedTokens.toLocaleString()}\n`;
     out += `${separator}\n`;
@@ -113,7 +125,9 @@ export function generateConsolidatedTxt(
   }
 
   out += `${separator}\n`;
-  out += `END OF INGESTION - ${files.length} FILES PROCESSED\n`;
+  out += partMeta
+    ? `END OF PART ${partMeta.partNumber}/${partMeta.totalParts} - ${files.length} FILE ENTRIES PROCESSED\n`
+    : `END OF INGESTION - ${files.length} FILES PROCESSED\n`;
   out += `${separator}\n`;
 
   return out;
@@ -122,12 +136,18 @@ export function generateConsolidatedTxt(
 export function generateConsolidatedMarkdown(
   files: IngestedFile[],
   stats: IngestionStats,
-  tree: FileTreeNode
+  tree: FileTreeNode,
+  partMeta?: ExportPartMeta
 ): string {
   const dateStr = new Date().toISOString();
 
-  let md = `# Codebase & Document Ingestion\n\n`;
+  let md = partMeta
+    ? `# Codebase & Document Ingestion — Part ${partMeta.partNumber} of ${partMeta.totalParts}\n\n`
+    : `# Codebase & Document Ingestion\n\n`;
   md += `> **Ingested on:** ${dateStr}  \n`;
+  if (partMeta?.boundaryReason) {
+    md += `> **Split Boundary:** ${partMeta.boundaryReason}  \n`;
+  }
   md += `> **Total Files:** ${stats.totalFiles} | **Total Size:** ${formatBytes(stats.totalBytes)} | **Total Lines:** ${stats.totalLines.toLocaleString()} | **Estimated Tokens:** ~${stats.totalTokens.toLocaleString()}\n\n`;
 
   md += `## 📊 Ingestion Summary\n\n`;
@@ -148,8 +168,8 @@ export function generateConsolidatedMarkdown(
   md += `## 📑 File Index\n\n`;
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
-    const anchor = f.path.toLowerCase().replace(/[^a-z0-9]/g, '-');
-    md += `${i + 1}. [\`${f.path}\`](#file-${anchor}) (${formatBytes(f.size)}, ${f.linesCount} lines)\n`;
+    const anchor = `${f.path}-${i}`.toLowerCase().replace(/[^a-z0-9]/g, '-');
+    md += `${i + 1}. [\`${f.path}\`${f.splitSegmentLabel ? ` (${f.splitSegmentLabel})` : ''}](#file-${anchor}) (${formatBytes(f.size)}, ${f.linesCount} lines)\n`;
   }
   md += `\n---\n\n`;
 
@@ -157,9 +177,9 @@ export function generateConsolidatedMarkdown(
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
     const lang = getLanguageForExtension(file.extension);
-    const anchor = file.path.toLowerCase().replace(/[^a-z0-9]/g, '-');
+    const anchor = `${file.path}-${i}`.toLowerCase().replace(/[^a-z0-9]/g, '-');
 
-    md += `### <a id="file-${anchor}"></a>${i + 1}. \`${file.path}\`\n\n`;
+    md += `### <a id="file-${anchor}"></a>${i + 1}. \`${file.path}\`${file.splitSegmentLabel ? ` — ${file.splitSegmentLabel}` : ''}\n\n`;
     md += `* **Path:** \`${file.path}\`\n`;
     md += `* **Size:** ${formatBytes(file.size)} | **Lines:** ${file.linesCount} | **Est. Tokens:** ~${file.estimatedTokens.toLocaleString()}\n\n`;
 
@@ -181,12 +201,14 @@ export function generateConsolidatedMarkdown(
 export function generateConsolidatedJson(
   files: IngestedFile[],
   stats: IngestionStats,
-  tree: FileTreeNode
+  tree: FileTreeNode,
+  partMeta?: ExportPartMeta
 ): string {
   const data = {
     metadata: {
       generatedAt: new Date().toISOString(),
       generator: 'Integer',
+      ...(partMeta ? { part: partMeta } : {}),
       stats,
     },
     schematicTree: tree,
@@ -201,6 +223,7 @@ export function generateConsolidatedJson(
       estimatedTokens: f.estimatedTokens,
       isBinary: f.isBinary,
       isImage: !!f.isImage,
+      ...(f.splitSegmentLabel ? { splitSegmentLabel: f.splitSegmentLabel } : {}),
       content: f.content,
     })),
   };

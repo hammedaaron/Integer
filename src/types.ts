@@ -12,6 +12,7 @@ export interface IngestedFile {
   content: string; // text content or placeholder for binary
   linesCount: number;
   estimatedTokens: number;
+  splitSegmentLabel?: string; // e.g. "Lines 1-450 (Segment 1/2)"
 }
 
 export interface FileTreeNode {
@@ -42,4 +43,30 @@ export interface IngestionOptions {
   ignoreHiddenFiles: boolean;
   includeBinaryPlaceholders: boolean;
   maxFileSizeMB: number;
+}
+
+export type SplitMode = 'none' | 'equal-parts' | 'char-range';
+export type SplitBoundary = 'smart-folder-file-line' | 'file-only' | 'line-only';
+
+export interface SplitConfig {
+  mode: SplitMode;
+  partsCount: number;
+  minChars: number;
+  maxChars: number;
+  boundary: SplitBoundary;
+}
+
+export interface CodebasePart {
+  partNumber: number;
+  totalParts: number;
+  files: IngestedFile[];
+  stats: IngestionStats;
+  tree: FileTreeNode;
+  charCount: number;
+  rawContentCharCount: number;
+  splitBoundaryReason: string;
+  foldersIncluded: string[];
+  firstPath: string;
+  lastPath: string;
+  exceedsMaxRange?: boolean;
 }
